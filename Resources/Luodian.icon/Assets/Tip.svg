@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tone" x1="44%" y1="55%" x2="17%" y2="94%">
+      <stop offset="0" stop-color="#10266B"/>
+      <stop offset="0.5" stop-color="#2B64E8"/>
+      <stop offset="1" stop-color="#C7EAFF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tone)" d="M190 763C306 644 497 556 634 573C699 582 813 498 870 320C575 374 316 345 190 763Z"/>
+</svg>

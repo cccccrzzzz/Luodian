@@ -20,8 +20,7 @@ if xcrun --find actool >/dev/null 2>&1; then
 else
   # Command Line Tools installations may lack the asset catalog compiler.
   mkdir "$stage/Luodian.iconset"
-  swiftc -swift-version 5 Sources/App/Mark.swift Scripts/Icon/main.swift -o "$stage/icon"
-  "$stage/icon" "$stage/Luodian.iconset"
+  swift -swift-version 5 Scripts/Icon/main.swift Resources/Luodian.icon "$stage/Luodian.iconset"
   iconutil -c icns "$stage/Luodian.iconset" -o "$contents/Resources/Luodian.icns"
   plutil -insert CFBundleIconFile -string Luodian "$contents/Info.plist"
 fi

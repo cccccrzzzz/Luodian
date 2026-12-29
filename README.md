@@ -36,11 +36,24 @@ swift -swift-version 5 Tests/IdleMemory.swift
 ```
 
 - `Sources/App` 使用 AppKit，负责窗口、操作、队列和持久化。
-- `Resources/Luodian.icon` 是可用 Icon Composer 打开的分层图标，箭头和托盘分别使用独立的 SVG。构建脚本用 Xcode 的 `actool` 生成图标资源。仅安装命令行工具且没有 `actool` 时，使用本地绘制的静态图标。
+- `Resources/Luodian.icon` 可以直接用 Icon Composer 编辑。0.2.1 的纸翼和橙色落点由五张 SVG 组成。构建脚本用 Xcode 的 `actool` 生成图标资源。没有 `actool` 时，脚本读取相同的图层和底色生成静态图标。空队列窗口显示应用图标。
 - `Sources/Core/Transfer.swift` 使用系统 URLSession，处理请求、重定向和下载进度。
 - `Engine` 是无第三方依赖的 Rust 静态库，负责校验分段响应、写盘与无覆盖发布文件。发布部分使用 macOS 系统接口。
 - `Scripts/test.sh` 运行 Rust 单测和本地回环 HTTP 下载、断点与队列测试。
 - `Scripts/preview.sh` 需要图形会话。它检查安全区域、窄窗口排版、玻璃控件、筛选、清除记录和下载按钮，并核对文件内容。离屏图片在 `.build/previews`，任务来自测试数据。离屏渲染可能缺少系统合成的玻璃、按钮底色和选中状态，实际外观请在运行中的窗口查看。
 - `Tests/IdleMemory.swift` 在落点未运行时隐藏启动项目内的应用，读取九次物理内存占用后退出测试实例。此读数不能用作实际下载峰值。
 
-本机 macOS 27.4 下，用相同的空队列隐藏启动测试复测，0.1.0 的物理内存中位数约 25.0 MiB，0.2.0 约 26.8 MiB。尚未在旧版 macOS 上实测。集成测试仅使用本地 HTTP 测试服务，尚未验证公网 HTTPS、大文件长时间传输和网络磁盘。
+本机 macOS 27.4 下，空队列隐藏启动时的物理内存中位数分别为 0.1.0 约 25.0 MiB、0.2.0 约 26.8 MiB、0.2.1 约 27.9 MiB。尚未在旧版 macOS 上实测。
+
+### 公网直链实测
+
+2026-12-29 在 macOS 27.4 上从 0.2.0 的正式窗口添加以下 HTTPS 直链，保存到本机「下载」目录。两个文件用 `shasum -a 256` 核对，结果均与发布方一致。日常测试脚本不会自动下载这些文件。
+
+| 文件 | 最终字节数 | 发布方校验值 |
+| --- | ---: | --- |
+| [Alpine Linux 3.22.2 标准镜像](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-standard-3.22.2-x86_64.iso) | 283,115,520 | [SHA-256](https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-standard-3.22.2-x86_64.iso.sha256) |
+| [Node.js 22.14.0 macOS arm64](https://nodejs.org/dist/v22.14.0/node-v22.14.0-darwin-arm64.tar.gz) | 47,035,396 | [SHA-256](https://nodejs.org/dist/v22.14.0/SHASUMS256.txt) |
+
+镜像下载到 22,226,425 字节时暂停并退出应用。重开后点击继续，原临时文件继续增长，直到发布为完整镜像，文件编号保持不变。续传期间加入第二项，两项均在传输时关闭窗口，随后都在后台完成。文件保留 macOS 下载隔离标记，完成记录中已移除原链接，未遗留临时分片和续传信息。最后一项完成后第 61 秒检查时，应用已经自动退出。
+
+本次验证未覆盖需要登录的链接、多 GB 文件的长时间传输或网络磁盘。

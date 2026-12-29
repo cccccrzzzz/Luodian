@@ -10,6 +10,10 @@ defer { try? FileManager.default.removeItem(at: root) }
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 app.finishLaunching()
+// The standalone test executable has no application bundle of its own.
+let artwork = out.appendingPathComponent("Luodian.iconset/icon_128x128@2x.png")
+guard let icon = NSImage(contentsOf: artwork) else { fatalError("Missing static icon") }
+app.applicationIconImage = icon
 
 func snapshot(_ key: String, _ panel: Panel, _ width: CGFloat, _ height: CGFloat, _ appearance: NSAppearance.Name) throws {
     panel.window.appearance = NSAppearance(named: appearance)
@@ -28,6 +32,12 @@ func snapshot(_ key: String, _ panel: Panel, _ width: CGFloat, _ height: CGFloat
     precondition(box.frame.maxX < button.frame.minX && button.frame.maxX <= panel.base.bounds.maxX)
     precondition(box.field.frame.width > 128 && button.title == "下载")
     precondition(box.field.frame.maxX < box.paste.frame.minX)
+    let emptyState = panel.base.subviews.compactMap { $0 as? EmptyState }.first!
+    if !emptyState.isHidden {
+        let logo = emptyState.subviews.compactMap { $0 as? NSImageView }.first!
+        precondition(logo.image != nil && emptyState.bounds.contains(logo.frame))
+        precondition(logo.frame.maxY < emptyState.title.frame.minY)
+    }
     precondition(box.hitTest(NSPoint(x: box.frame.minX+20, y: box.frame.midY)) === box)
     let footer = panel.base.subviews.filter {
         $0 is NSControl && !$0.isHidden && $0.frame.midY > panel.base.bounds.height-50

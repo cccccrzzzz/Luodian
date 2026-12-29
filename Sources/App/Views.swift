@@ -135,30 +135,24 @@ final class LinkBox: Flipped {
 }
 
 final class EmptyState: Flipped {
+    private let logo = NSImageView()
     let title = text("把链接拖到这里", 17, .semibold)
     let sub = text("也可以在上方粘贴 HTTP 或 HTTPS 直链，按回车下载", 13, .regular, .secondaryLabelColor)
     override init(frame: NSRect) {
         super.init(frame: frame)
+        logo.image = NSApp.applicationIconImage
+        logo.imageScaling = .scaleProportionallyUpOrDown
+        logo.setAccessibilityElement(false)
+        addSubview(logo)
         [title,sub].forEach { $0.alignment = .center; addSubview($0) }
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
         super.layout()
         let y = bounds.midY + 25
+        logo.frame = .init(x: bounds.midX - 52, y: y - 115, width: 104, height: 104)
         title.frame = .init(x: 0, y: y, width: bounds.width, height: 25)
         sub.frame = .init(x: 0, y: y+31, width: bounds.width, height: 22)
-    }
-    override func draw(_ dirtyRect: NSRect) {
-        let x = bounds.midX, y = bounds.midY - 38
-        for (radius, alpha) in [(40.0, 0.085), (51.0, 0.045)] {
-            NSColor.systemBlue.withAlphaComponent(alpha).setFill()
-            NSBezierPath(ovalIn: NSRect(x: x-radius, y: y-radius, width: 2*radius, height: 2*radius)).fill()
-        }
-        for (dx,dy,r) in [(-60.0,-19.0,2.8),(64.0,12.0,2.2),(-50.0,32.0,1.9),(51.0,-34.0,3.2)] {
-            (dx > 0 ? NSColor.systemTeal : NSColor.systemBlue).withAlphaComponent(0.55).setFill()
-            NSBezierPath(ovalIn: NSRect(x: x+dx-r, y: y+dy-r, width: 2*r, height: 2*r)).fill()
-        }
-        Mark.paint(in: .init(x: x-29, y: y-29, width: 58, height: 58), tile: false)
     }
 }
 
