@@ -229,7 +229,7 @@ final class JobRow: Flipped {
         switch job.phase {
         case .active:
             action = ("pause.fill","暂停")
-            status.stringValue = job.total > 0 ? "\(Int(100*fraction))%" : "下载中"
+            status.stringValue = job.note.isEmpty ? (job.total > 0 ? "\(Int(100*fraction))%" : "下载中") : job.note
             color = .systemBlue
             if job.rate > 0 { line += "    ·    " + fmt(Int64(job.rate)) + "/s" }
             if let streams = job.streams, streams > 1 { line += "    ·    \(streams) 路" }
@@ -239,13 +239,14 @@ final class JobRow: Flipped {
             color = .secondaryLabelColor
         case .queued:
             action = ("pause.fill","暂停排队")
-            status.stringValue = "排队中"
+            status.stringValue = job.note.isEmpty ? "排队中" : job.note
             color = .secondaryLabelColor
         case .done:
             action = ("magnifyingglass","在访达中显示")
             status.stringValue = "已完成"
             color = .systemGreen
             line += "    ·    " + job.target.deletingLastPathComponent().lastPathComponent
+            if job.expectedSHA256 != nil { line += "    ·    SHA-256 已验证" }
         case .failed:
             action = ("arrow.clockwise","重试")
             status.stringValue = "下载失败"

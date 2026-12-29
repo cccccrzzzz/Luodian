@@ -13,7 +13,7 @@ let transfer = Transfer(source: source, files: PartialFile(target: dest, id: id)
     switch result {
     case .finished: print("ok", sample.bytes, "peak", peak); exit(0)
     case .paused: print("paused", sample.bytes); exit(3)
-    case .failed(let message): print("failed", message); exit(1)
+    case .failed(let message), .temporary(let message, _): print("failed", message); exit(1)
     }
 }
 transfer.start()

@@ -5,6 +5,7 @@ final class RangeDownload {
     enum Problem: Error {
         case restartSingle
         case failed(String)
+        case temporary(String, TimeInterval?)
     }
 
     private final class Lane {
@@ -173,6 +174,9 @@ final class RangeDownload {
                              total, response.expectedContentLength) == 1 else {
             if keepOriginal() { return false }
             if [200, 206, 400, 405, 416, 501].contains(code) { throw Problem.restartSingle }
+            if RetryPolicy.temporary(code) {
+                throw Problem.temporary("HTTP \(code) · 服务器暂时不可用", RetryPolicy.retryAfter(response))
+            }
             throw Problem.failed("HTTP \(code) · 分段请求失败，可重试")
         }
         lane.accepted = true
@@ -234,6 +238,9 @@ final class RangeDownload {
         guard let lane = lanes[task.taskIdentifier] else { return }
         guard error == nil, lane.accepted, lane.remaining == 0 else {
             if !lane.primary && keepOriginal() { return }
+            if error.map(RetryPolicy.temporary) ?? true {
+                throw Problem.temporary(error?.localizedDescription ?? "分段未接收完整", nil)
+            }
             throw Problem.failed(error?.localizedDescription ?? "分段未接收完整，可重试")
         }
         lanes.removeValue(forKey: task.taskIdentifier)

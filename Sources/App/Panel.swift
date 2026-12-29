@@ -58,6 +58,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
     private var directory: URL
     private var menuJob: Job?
     private var preferences = UserDefaults.standard
+    var notificationPreferenceChanged: (Bool) -> Void = { _ in }
 
     init(queue: DownloadQueue, initialFolder: URL? = nil) {
         self.queue = queue
@@ -198,6 +199,37 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
     }
 
     @objc func clearFinished() { queue.clearFinished() }
+    @objc func pauseAll() { queue.pauseAll() }
+    @objc func resumeAll() { queue.resumeAll() }
+
+    @objc func showSettings() {
+        show()
+        let sheet = SettingsSheet(queue.options)
+        sheet.apply = { [weak self, weak sheet] in
+            guard let self, let sheet else { return }
+            let options = try sheet.options()
+            let changed = self.queue.options.notify != options.notify
+            options.save(self.preferences)
+            self.queue.configure(options)
+            if changed { self.notificationPreferenceChanged(options.notify) }
+        }
+        sheet.present(in: window)
+    }
+
+    @objc func showBatch() { batch(input.field.stringValue) }
+
+    private func batch(_ initial: String) {
+        show()
+        let sheet = BatchSheet(initial)
+        sheet.apply = { [weak self, weak sheet] in
+            guard let self, let sheet else { return }
+            guard try self.enqueue(sheet.editor.string) > 0 else {
+                throw DownloadSheet.Notice("这些链接已在队列里。")
+            }
+            self.input.field.stringValue = ""
+        }
+        sheet.present(in: window)
+    }
 
     @objc func toggleAutoFromMenu() {
         auto.state = auto.state == .on ? .off : .on
@@ -212,6 +244,10 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
             item.state = auto.state
         case #selector(clearFinished):
             return window.attachedSheet == nil && !clear.isHidden
+        case #selector(pauseAll):
+            return window.attachedSheet == nil && queue.busy
+        case #selector(resumeAll):
+            return window.attachedSheet == nil && queue.canResume
         default: break
         }
         return window.attachedSheet == nil
@@ -266,6 +302,8 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
         }
         item("打开所在文件夹", #selector(openFolder))
         if job.source != nil { item("复制下载链接", #selector(copyURL)) }
+        if job.phase == .queued { item("移到队首", #selector(prioritize)) }
+        if job.complete { item("校验 SHA-256…", #selector(checkDigest)) }
         if job.phase == .paused || job.phase == .failed { item("从头下载…", #selector(restart)) }
         if job.phase != .active { item(job.complete ? "移除记录" : "移除任务…", #selector(remove)) }
         menu.popUp(positioning: nil, at: .init(x: 0,y: sender.bounds.height), in: sender)
@@ -273,6 +311,14 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
 
     @objc private func openFolder() {
         if let job = menuJob { NSWorkspace.shared.open(job.target.deletingLastPathComponent()) }
+    }
+    @objc private func prioritize() {
+        if let job = menuJob { queue.prioritize(job) }
+    }
+    @objc private func checkDigest() {
+        guard let job = menuJob else { return }
+        let sheet = DigestSheet(job)
+        sheet.present(in: window)
     }
     @objc private func copyURL() {
         if let url = menuJob?.source {
@@ -302,7 +348,9 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
             show()
             alert("剪贴板里没有链接。"); return
         }
-        input.field.stringValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.contains(where: \.isNewline) { batch(trimmed); return }
+        input.field.stringValue = trimmed
         focusURL()
         refreshTimer()
     }
@@ -314,11 +362,16 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
 
     private func add(_ raw: String) {
         do {
-            try queue.add(raw, folder: directory)
+            if try enqueue(raw) == 0 { alert("链接已在队列里。") }
             input.field.stringValue = ""
-            filter.selectedSegment = 0
-            filterList()
         } catch { alert(error.localizedDescription) }
+    }
+
+    func enqueue(_ raw: String, expectedSize: Int64? = nil) throws -> Int {
+        let added = try queue.add(raw, folder: directory, expectedSize: expectedSize)
+        filter.selectedSegment = 0
+        filterList()
+        return added
     }
 
     @objc func chooseFolder() {
@@ -347,6 +400,8 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
 
         按 ⌘O 选择保存位置。用 ⌘1、⌘2、⌘3 查看全部、未完成或已完成的下载。
 
+        按 ⇧⌘N 批量添加链接或指定 SHA-256。用 ⌘, 设置限速、下载时段、分类和通知。「文件」菜单可以全部暂停或继续。
+
         下载时关闭窗口会在后台继续。按 ⌘L 重新显示窗口。按 ⌘Q 会暂停并退出，下次打开后可继续。
         """
         help.addButton(withTitle: "好")
@@ -354,7 +409,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
         help.beginSheetModal(for: window)
     }
 
-    private func alert(_ message: String) {
+    func alert(_ message: String) {
         guard window.attachedSheet == nil else { return }
         let a = NSAlert()
         a.messageText = message

@@ -124,6 +124,17 @@ struct PartialFile {
             && (a[.size] as? NSNumber)?.int64Value == size
     }
 
+    func markForCheck(_ expected: String) throws {
+        try Data(("check:" + expected).utf8).write(to: metadata, options: .atomic)
+    }
+
+    func pendingCheck(_ expected: String) -> Int64? {
+        guard let item = regularFile(part), let m = regularFile(metadata),
+              (m[.size] as? NSNumber)?.intValue == 70,
+              (try? Data(contentsOf: metadata)) == Data(("check:" + expected).utf8) else { return nil }
+        return (item[.size] as? NSNumber)?.int64Value
+    }
+
     var recovery: Recovery? {
         guard let a = regularFile(part), let m = regularFile(metadata),
               let size = (a[.size] as? NSNumber)?.int64Value, size > 0,

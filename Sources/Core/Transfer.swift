@@ -3,6 +3,7 @@ import Darwin
 
 enum TransferResult {
     case finished, paused, failed(String)
+    case temporary(String, TimeInterval?)
 }
 
 struct ProgressSample {
@@ -10,6 +11,7 @@ struct ProgressSample {
     var total: Int64
     var rate: Double
     var streams: Int = 1
+    var verifying = false
 }
 
 /// Each transfer has a serial delegate queue. Only snapshots and the final result reach the UI.
@@ -20,6 +22,9 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let completion: (TransferResult, ProgressSample) -> Void
     private let pauseAt: Int64?
     private let maximumStreams: Int
+    private let ticket: BandwidthBudget.Ticket
+    private let expectedSHA256: String?
+    private let expectedSize: Int64?
     private let worker = OperationQueue()
     private var session: URLSession?
     private var task: URLSessionDataTask?
@@ -34,6 +39,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var ended = false
 
     init(source: URL, files: PartialFile, pauseAt: Int64? = nil, maximumStreams: Int = RangePolicy.limit,
+         budget: BandwidthBudget = BandwidthBudget(), sha256: String? = nil, expectedSize: Int64? = nil,
          progress: @escaping (ProgressSample) -> Void,
          completion: @escaping (TransferResult, ProgressSample) -> Void) {
         self.source = source
@@ -41,6 +47,9 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         self.notify = progress
         self.completion = completion
         self.pauseAt = pauseAt
+        ticket = BandwidthBudget.Ticket(budget)
+        expectedSHA256 = sha256
+        self.expectedSize = expectedSize
         self.maximumStreams = min(max(1, maximumStreams), RangePolicy.limit)
         super.init()
         worker.maxConcurrentOperationCount = 1
@@ -74,6 +83,11 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         }
         worker.addOperation { [self] in
             guard !ended else { return }
+            if let expectedSHA256, let size = files.pendingCheck(expectedSHA256) {
+                current = ProgressSample(bytes: size, total: size, rate: 0)
+                finish(.finished)
+                return
+            }
             let config = URLSessionConfiguration.ephemeral
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
             config.urlCache = nil
@@ -116,6 +130,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     }
 
     func pause() {
+        ticket.cancel()
         worker.addOperation { [weak self] in self?.stop() }
     }
 
@@ -169,6 +184,11 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
         let header = { (key: String) in http.value(forHTTPHeaderField: key) ?? "" }
         let code = http.statusCode
+        if RetryPolicy.temporary(code) {
+            completionHandler(.cancel)
+            finish(.temporary("HTTP \(code) · 服务器暂时不可用", RetryPolicy.retryAfter(http)))
+            return
+        }
         guard code == 200 || code == 206 else { reject("HTTP \(code) · 请检查链接"); return }
         guard ["", "identity"].contains(header("Content-Encoding").lowercased()) else {
             reject("暂不支持服务器返回的压缩传输"); return
@@ -180,6 +200,10 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         let plan = ld_plan(Int32(code), requestedOffset, http.expectedContentLength,
                            header("Content-Range"), validator, responseValidator, &total)
         guard plan == 1 || plan == 2 else { reject("续传信息不一致，请从头下载"); return }
+        if let expectedSize, total != expectedSize || http.mimeType == "text/html" {
+            reject("与浏览器中的文件不一致，请在浏览器中下载")
+            return
+        }
         let offset: Int64 = plan == 2 ? requestedOffset : 0
         if plan == 1 {
             // Never pair stale bytes with a new validator across a crash.
@@ -249,12 +273,14 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
             sample(reset: true)
             request()
         case RangeDownload.Problem.failed(let message): finish(.failed(message))
+        case RangeDownload.Problem.temporary(let message, let delay): finish(.temporary(message, delay))
         default: finish(.failed(error.localizedDescription))
         }
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard owns(dataTask), !data.isEmpty else { return }
+        guard ticket.receive(data.count, task: dataTask) else { stop(); return }
         if let parallel {
             do {
                 try parallel.receive(dataTask, data)
@@ -284,9 +310,9 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                 update(parallel)
             } catch { handle(error) }
         } else if let error {
-            finish(.failed(error.localizedDescription))
+            finish(RetryPolicy.temporary(error) ? .temporary(error.localizedDescription, nil) : .failed(error.localizedDescription))
         } else if writer == nil || (current.total >= 0 && current.bytes != current.total) {
-            finish(.failed("文件未接收完整，可重试"))
+            finish(.temporary("文件未接收完整，可重试", nil))
         } else {
             finish(.finished)
         }
@@ -320,6 +346,25 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     }
 
     private func publish() -> TransferResult {
+        if let expectedSize, expectedSize != current.bytes {
+            return .failed("文件大小与浏览器不一致")
+        }
+        if let expectedSHA256 {
+            current.verifying = true
+            current.streams = 0
+            sample(reset: true)
+            do {
+                // A paused verification can restart without another network request.
+                try files.markForCheck(expectedSHA256)
+                let digest = try FileDigest.sha256(files.part, cancelled: { self.ticket.stopped })
+                guard digest == expectedSHA256 else {
+                    files.discard()
+                    current.bytes = 0
+                    return .failed("SHA-256 不匹配，已丢弃损坏的文件")
+                }
+            } catch is CancellationError { return .paused }
+            catch { return .failed("无法读取文件以校验 SHA-256") }
+        }
         // Mark internet downloads before making the completed file visible to Finder.
         let value = "0083;\(String(Int(Date().timeIntervalSince1970), radix: 16));\(AppIdentity.name);\(UUID().uuidString)"
         let marked = value.withCString { bytes in
