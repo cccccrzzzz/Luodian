@@ -1,33 +1,16 @@
 import AppKit
-import QuartzCore
 
 final class DropView: Flipped {
     var onDrop: (String) -> Void = { _ in }
     var layoutControls: () -> Void = {}
-    private let tint = CAGradientLayer()
     private var over = false { didSet { needsDisplay = true } }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        // Let the compositor blend the small wash beneath the glass controls.
-        // Rasterizing an NSGradient into this window costs extra idle memory.
-        tint.actions = ["position": NSNull(), "bounds": NSNull(), "colors": NSNull()]
-        layer?.insertSublayer(tint, at: 0)
-        updateTint()
         registerForDraggedTypes([.URL, .string])
     }
     required init?(coder: NSCoder) { fatalError() }
-    private func updateTint() {
-        let color = NSColor.systemBlue
-        tint.colors = [color.withAlphaComponent(0.09).cgColor, color.withAlphaComponent(0).cgColor]
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateTint()
-    }
     override func layout() {
         super.layout()
-        tint.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 208)
         layoutControls()
     }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
@@ -43,10 +26,8 @@ final class DropView: Flipped {
         return true
     }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
-        bounds.fill()
         if over {
-            NSColor.systemBlue.setStroke()
+            NSColor.controlAccentColor.setStroke()
             let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 6), xRadius: 16, yRadius: 16)
             p.lineWidth = 2
             p.stroke()
@@ -54,12 +35,13 @@ final class DropView: Flipped {
     }
 }
 
-final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDelegate {
+final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
     let window: NSWindow
     let queue: DownloadQueue
     let base = DropView()
     private static let filterID = NSToolbarItem.Identifier("Luodian.Filter")
-    private let filter = NSSegmentedControl(labels: ["全部","未完成","已完成"], trackingMode: .selectOne, target: nil, action: nil)
+    static let filterNames = ["全部", "未完成", "已完成"]
+    private let filter = NSSegmentedControl(labels: Panel.filterNames, trackingMode: .selectOne, target: nil, action: nil)
     private let input = LinkBox()
     private let download = DownloadButton()
     private let empty = EmptyState()
@@ -81,17 +63,14 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
         self.queue = queue
         let fallback = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
         directory = initialFolder ?? UserDefaults.standard.url(forKey: "destination") ?? fallback
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 638, height: 486),
-                          styleMask: [.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],
+        let frame = NSRect(x: 0, y: 0, width: 638, height: 486)
+        window = NSWindow(contentRect: frame,
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         super.init()
         window.title = "落点"
         window.toolbarStyle = .unified
-        window.titlebarSeparatorStyle = .none
-        window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
-        window.isMovableByWindowBackground = true
-        window.contentMinSize = .init(width: 510, height: 412)
         window.contentView = base
         filter.selectedSegment = 0
         filter.segmentStyle = .automatic
@@ -103,6 +82,9 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
         toolbar.displayMode = .iconOnly
         toolbar.delegate = self
         window.toolbar = toolbar
+        // Size the whole window. AppKit owns the title bar and toolbar geometry.
+        window.minSize = .init(width: 510, height: 412)
+        window.setFrame(frame, display: false)
         window.delegate = self
         window.center()
         input.field.delegate = self
@@ -126,7 +108,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
         clear.imagePosition = .imageLeading
         clear.title = " 清除记录"
         clear.font = .systemFont(ofSize: 12)
-        clear.tapped = { [weak self] in self?.queue.clearFinished() }
+        clear.tapped = { [weak self] in self?.clearFinished() }
         auto.controlSize = .small
         auto.state = preferences.object(forKey: "autoQuit") as? Bool == false ? .off : .on
         auto.target = self
@@ -144,7 +126,11 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
         reload()
     }
 
-    func show() { window.makeKeyAndOrderFront(nil); NSApp.activate() }
+    func show() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [.flexibleSpace, Self.filterID]
@@ -172,8 +158,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
 
     private func layout() {
         let w = base.bounds.width, h = base.bounds.height
-        // The full-size background extends under the unified toolbar. Keep controls
-        // below the system-provided titlebar, including in full screen.
+        // Respect the content safe area even when the system toolbar changes size.
         let top = base.safeAreaInsets.top
         let buttonWidth = max(100, ceil(download.intrinsicContentSize.width))
         input.frame = .init(x: 22, y: top+12, width: w-buttonWidth-54, height: 44)
@@ -203,6 +188,33 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
     @objc private func filterList() {
         reload()
         list.scroll(.zero)
+    }
+
+    @objc func selectFilter(_ item: NSMenuItem) {
+        guard Self.filterNames.indices.contains(item.tag) else { return }
+        if !window.isVisible || window.isMiniaturized { show() }
+        filter.selectedSegment = item.tag
+        filterList()
+    }
+
+    @objc func clearFinished() { queue.clearFinished() }
+
+    @objc func toggleAutoFromMenu() {
+        auto.state = auto.state == .on ? .off : .on
+        toggleAuto()
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(selectFilter(_:)):
+            item.state = item.tag == filter.selectedSegment ? .on : .off
+        case #selector(toggleAutoFromMenu):
+            item.state = auto.state
+        case #selector(clearFinished):
+            return window.attachedSheet == nil && !clear.isHidden
+        default: break
+        }
+        return window.attachedSheet == nil
     }
 
     private func reload() {
@@ -287,6 +299,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
     @objc func pasteLink() {
         let board = NSPasteboard.general
         guard let value = board.string(forType: .URL) ?? board.string(forType: .string) else {
+            show()
             alert("剪贴板里没有链接。"); return
         }
         input.field.stringValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -309,6 +322,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
     }
 
     @objc func chooseFolder() {
+        show()
         let dialog = NSOpenPanel()
         dialog.directoryURL = directory
         dialog.canChooseFiles = false
@@ -321,6 +335,23 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
             self?.preferences.set(path, forKey: "destination")
             self?.reload()
         }
+    }
+
+    @objc func showHelp() {
+        show()
+        let help = NSAlert()
+        help.alertStyle = .informational
+        help.messageText = "落点帮助"
+        help.informativeText = """
+        按 ⌘N 定位到链接框，粘贴 HTTP 或 HTTPS 直链，按回车下载。也可以把链接拖到窗口中。
+
+        按 ⌘O 选择保存位置。用 ⌘1、⌘2、⌘3 查看全部、未完成或已完成的下载。
+
+        下载时关闭窗口会在后台继续。按 ⌘L 重新显示窗口。按 ⌘Q 会暂停并退出，下次打开后可继续。
+        """
+        help.addButton(withTitle: "好")
+        help.window.setAccessibilityLabel(help.messageText)
+        help.beginSheetModal(for: window)
     }
 
     private func alert(_ message: String) {
