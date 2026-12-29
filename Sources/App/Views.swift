@@ -232,6 +232,7 @@ final class JobRow: Flipped {
             status.stringValue = job.total > 0 ? "\(Int(100*fraction))%" : "下载中"
             color = .systemBlue
             if job.rate > 0 { line += "    ·    " + fmt(Int64(job.rate)) + "/s" }
+            if let streams = job.streams, streams > 1 { line += "    ·    \(streams) 路" }
         case .paused:
             action = ("play.fill","继续下载")
             status.stringValue = "已暂停"
@@ -252,7 +253,7 @@ final class JobRow: Flipped {
             line = job.note
         }
         detail.stringValue = line
-        detail.toolTip = job.phase == .failed ? job.note : nil
+        detail.toolTip = job.phase == .active || job.phase == .failed ? line : nil
         track.tint = color
         track.fraction = job.complete ? 1 : fraction
         status.textColor = color

@@ -3,6 +3,7 @@ use plan::plan;
 use std::{
     ffi::CString,
     os::unix::fs::symlink,
+    os::unix::io::FromRawFd,
     path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -71,6 +72,32 @@ fn reject_malformed_truncated_or_overflow_ranges() {
 }
 
 #[test]
+fn bounded_ranges_match_every_boundary() {
+    let good = "bytes 2-4/10";
+    assert!(plan::matches_range(good, 2, 5, 10, 3));
+    assert!(plan::matches_range("BYTES 2-4/10", 2, 5, 10, -1));
+    assert!(!plan::matches_range(good, 2, 5, 10, 4));
+    assert!(!plan::matches_range(good, 2, 5, 10, -2));
+    assert!(!plan::matches_range(good, 2, 5, 11, 3));
+    assert!(!plan::matches_range("bytes 0-9/8", 0, 10, 8, 10));
+    assert!(!plan::matches_range("bytes 2-1/10", 2, 2, 10, 0));
+    for bad in [
+        "bytes 2-5/10",
+        "bytes 1-4/10",
+        "bytes 2-4/*",
+        "bytes 2-4/10, 7-8/10",
+        "bytes 2-9223372036854775807/10",
+    ] {
+        assert!(!plan::matches_range(bad, 2, 5, 10, 3));
+    }
+    unsafe {
+        assert_eq!(ld_match_range(ptr::null(), 2, 5, 10, 3), 0);
+        let header = CString::new(good).unwrap();
+        assert_eq!(ld_match_range(header.as_ptr(), 2, 5, 10, 3), 1);
+    }
+}
+
+#[test]
 fn c_api_rejects_invalid_arguments() {
     unsafe {
         let mut total = 9;
@@ -82,8 +109,45 @@ fn c_api_rejects_invalid_arguments() {
         assert_eq!(ld_plan(200, 4, 6, nil, nil, nil, ptr::null_mut()), 0);
         assert!(ld_open(nil, 0).is_null());
         assert_eq!(ld_write(ptr::null_mut(), ptr::null(), 0), 1);
+        assert_eq!(ld_write_at(ptr::null_mut(), 0, ptr::null(), 0), 1);
+        assert_eq!(ld_checkpoint_fd(ptr::null_mut()), -1);
+        assert!(ld_open_ranges(nil, 10, ptr::null_mut()).is_null());
         assert_eq!(ld_close(ptr::null_mut()), 1);
         assert_eq!(ld_publish(nil, nil, -1), 1);
+    }
+}
+
+#[test]
+fn positional_writes_resume_without_appending_or_extending() {
+    let temp = Temp::new();
+    let part = temp.child(".range.part");
+    let mut inode = 0;
+    unsafe {
+        let file = ld_open_ranges(part.as_ptr(), 8, &mut inode);
+        assert!(!file.is_null());
+        assert_ne!(inode, 0);
+        assert_eq!(ld_write(file, b"X".as_ptr(), 1), 1);
+        assert_eq!(ld_write_at(file, 4, b"efgh".as_ptr(), 4), 0);
+        assert_eq!(ld_write_at(file, 7, b"yz".as_ptr(), 2), 1);
+        assert_eq!(ld_write_at(file, i64::MAX, b"a".as_ptr(), 1), 1);
+        assert_eq!(ld_write_at(file, -1, b"a".as_ptr(), 1), 1);
+        assert_eq!(ld_write_at(file, 0, ptr::null(), 1), 1);
+        let fd = ld_checkpoint_fd(file);
+        assert!(fd >= 0);
+        let checkpoint = File::from_raw_fd(fd);
+        assert_eq!(checkpoint.metadata().unwrap().ino(), inode);
+        assert_eq!(ld_close(file), 0);
+        checkpoint.sync_all().unwrap();
+        drop(checkpoint);
+        assert_eq!(fs::read(path(&part)).unwrap(), b"\0\0\0\0efgh");
+        assert!(ld_open_ranges(part.as_ptr(), 7, &mut inode).is_null());
+        let mut other = inode + 1;
+        assert!(ld_open_ranges(part.as_ptr(), 8, &mut other).is_null());
+        let file = ld_open_ranges(part.as_ptr(), 8, &mut inode);
+        assert!(!file.is_null());
+        assert_eq!(ld_write_at(file, 0, b"abcd".as_ptr(), 4), 0);
+        assert_eq!(ld_close(file), 0);
+        assert_eq!(fs::read(path(&part)).unwrap(), b"abcdefgh");
     }
 }
 
@@ -165,6 +229,7 @@ fn symlinks_and_hardlinks_are_not_writable_parts() {
         unsafe {
             assert!(ld_open(link.as_ptr(), 0).is_null());
             assert!(ld_open(link.as_ptr(), 4).is_null());
+            assert!(ld_open_ranges(link.as_ptr(), 4, &mut 0).is_null());
             assert_eq!(ld_publish(link.as_ptr(), dest.as_ptr(), 4), 1);
         }
     }

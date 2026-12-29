@@ -1,4 +1,4 @@
-// A single open-ended Range request must return exactly the remaining bytes.
+// HTTP byte ranges have an inclusive last byte. Keep upper bounds exclusive internally.
 fn decimal(s: &str) -> Option<i64> {
     if !s.as_bytes().iter().all(u8::is_ascii_digit) {
         return None;
@@ -51,6 +51,28 @@ fn usable_validator(raw: &str) -> bool {
         && &raw[25..] == " GMT"
 }
 
+fn parse_range(range: &str) -> Option<(i64, i64, i64)> {
+    let (unit, spec) = range.split_once(' ')?;
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return None;
+    }
+    let (window, size) = spec.split_once('/')?;
+    let (start, end) = window.split_once('-')?;
+    Some((
+        decimal(start)?,
+        decimal(end)?.checked_add(1)?,
+        decimal(size)?,
+    ))
+}
+
+pub fn matches_range(range: &str, start: i64, end: i64, total: i64, length: i64) -> bool {
+    start >= 0
+        && start < end
+        && end <= total
+        && (length == -1 || length == end - start)
+        && parse_range(range) == Some((start, end, total))
+}
+
 pub fn plan(
     status: i32,
     offset: i64,
@@ -69,14 +91,10 @@ pub fn plan(
     if status != 206 || (offset > 0 && (saved != received || !usable_validator(saved))) {
         return None;
     }
-    let (unit, spec) = range.split_once(' ')?;
-    let (window, size) = spec.split_once('/')?;
-    let (start, end) = window.split_once('-')?;
-    let total = decimal(size)?;
-    if !unit.eq_ignore_ascii_case("bytes")
-        || decimal(start)? != offset
+    let (start, end, total) = parse_range(range)?;
+    if start != offset
         || total <= offset
-        || decimal(end)? != total - 1
+        || end != total
         || (length != -1 && length != total - offset)
     {
         return None;

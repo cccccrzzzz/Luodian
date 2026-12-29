@@ -13,6 +13,7 @@ final class Job: Codable {
     var total: Int64 = -1
     var note = ""
     var rate: Double = 0
+    var streams: Int?
     var files: PartialFile { PartialFile(target: target, id: id.uuidString) }
     var complete: Bool { phase == .done }
     var name: String { target.lastPathComponent }
@@ -58,8 +59,11 @@ final class DownloadQueue {
             }) else { throw QueueIssue.invalidStore }
             for job in list where !job.complete {
                 if job.phase != .failed { job.phase = .paused }
-                job.bytes = job.files.size
+                let recovery = job.files.recovery
+                job.bytes = recovery?.bytes ?? 0
+                if case .ranges(let record) = recovery { job.total = record.total }
                 job.rate = 0
+                job.streams = nil
             }
             jobs = list
         } catch { throw QueueIssue.invalidStore }
@@ -153,6 +157,7 @@ final class DownloadQueue {
                     job.bytes = sample.bytes
                     job.total = sample.total
                     job.rate = sample.rate
+                    job.streams = sample.streams
                     self?.updated(job)
                 }, completion: { [weak self] result, sample in
                     guard let self else { return }
@@ -160,6 +165,7 @@ final class DownloadQueue {
                     job.bytes = sample.bytes
                     job.total = sample.total
                     job.rate = 0
+                    job.streams = nil
                     switch result {
                     case .finished:
                         job.phase = .done

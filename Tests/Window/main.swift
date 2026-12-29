@@ -74,8 +74,10 @@ jobs[2].note = "HTTP 404 · 请检查链接"
 try JSONEncoder().encode(jobs).write(to: tmp.appendingPathComponent("queue.json"))
 let other = try DownloadQueue(directory: tmp)
 other.jobs[0].phase = .active
-other.jobs[0].bytes = 6_300_000
+other.jobs[0].total = 100_000_000
+other.jobs[0].bytes = 63_000_000
 other.jobs[0].rate = 2_300_000
+other.jobs[0].streams = 4
 other.jobs[1].bytes = 10_000_000
 other.jobs[3].bytes = 2_700_000
 let populated = Panel(queue: other, initialFolder: tmp)
@@ -83,6 +85,8 @@ try snapshot("items",populated,638,520,.aqua)
 try snapshot("items-dark",populated,510,520,.darkAqua)
 let filter = populated.window.toolbar!.items.compactMap { $0.view as? NSSegmentedControl }.first!
 let scroll = populated.base.subviews.compactMap { $0 as? NSScrollView }.first!
+let activeRow = scroll.documentView!.subviews.compactMap { $0 as? JobRow }.first { $0.job.phase == .active }!
+precondition(activeRow.detail.stringValue.contains("4 路"))
 filter.selectedSegment = 1
 filter.performClick(nil)
 let unfinished = scroll.documentView!.subviews.compactMap { $0 as? JobRow }
