@@ -106,7 +106,7 @@ struct PartialFile {
 
     init(target: URL, id: String) {
         self.target = target
-        let base = target.deletingLastPathComponent().appendingPathComponent(".luodian-" + id)
+        let base = target.deletingLastPathComponent().appendingPathComponent(AppIdentity.partialPrefix + id)
         part = base.appendingPathExtension("part")
         metadata = base.appendingPathExtension("resume")
     }

@@ -21,18 +21,19 @@ private extension NSMenu {
 
 func installMainMenu(for panel: Panel) {
     let bar = NSMenu()
-    let app = bar.submenu("落点")
-    app.command("关于落点", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+    let name = AppIdentity.name
+    let app = bar.submenu(name)
+    app.command("关于 \(name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
     app.addItem(.separator())
     app.command("完成后自动退出", #selector(Panel.toggleAutoFromMenu), target: panel)
     app.addItem(.separator())
     let services = app.submenu("服务")
     app.addItem(.separator())
-    app.command("隐藏落点", #selector(NSApplication.hide(_:)), "h")
+    app.command("隐藏 \(name)", #selector(NSApplication.hide(_:)), "h")
     app.command("隐藏其他", #selector(NSApplication.hideOtherApplications(_:)), "h", modifiers: [.command, .option])
     app.command("全部显示", #selector(NSApplication.unhideAllApplications(_:)))
     app.addItem(.separator())
-    app.command("退出落点", #selector(NSApplication.terminate(_:)), "q")
+    app.command("退出 \(name)", #selector(NSApplication.terminate(_:)), "q")
 
     let file = bar.submenu("文件")
     file.command("新建下载", #selector(Panel.focusURL), "n", target: panel)
@@ -72,7 +73,7 @@ func installMainMenu(for panel: Panel) {
     windows.command("前置全部窗口", #selector(NSApplication.arrangeInFront(_:)))
 
     let help = bar.submenu("帮助")
-    help.command("落点帮助", #selector(Panel.showHelp), "?", target: panel)
+    help.command("\(name) 帮助", #selector(Panel.showHelp), "?", target: panel)
 
     NSApp.mainMenu = bar
     NSApp.servicesMenu = services

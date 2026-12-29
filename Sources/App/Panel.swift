@@ -68,7 +68,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         super.init()
-        window.title = "落点"
+        window.title = AppIdentity.name
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.contentView = base
@@ -341,7 +341,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDel
         show()
         let help = NSAlert()
         help.alertStyle = .informational
-        help.messageText = "落点帮助"
+        help.messageText = "\(AppIdentity.name) 帮助"
         help.informativeText = """
         按 ⌘N 定位到链接框，粘贴 HTTP 或 HTTPS 直链，按回车下载。也可以把链接拖到窗口中。
 

@@ -137,7 +137,7 @@ class SegmentTests(unittest.TestCase):
         self.assertEqual(self.target.stat().st_size, len(body))
         self.assertEqual(hashlib.sha256(self.target.read_bytes()).digest(), hashlib.sha256(body).digest())
         quarantine = subprocess.check_output(["/usr/bin/xattr", "-p", "com.apple.quarantine", self.target])
-        self.assertIn(b";Luodian;", quarantine)
+        self.assertIn(b";Nibble;", quarantine)
         self.assertEqual(list(self.target.parent.glob(".luodian-*")), [])
 
     def pause(self):

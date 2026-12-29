@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                       appropriateFor: nil, create: true)
-            let queue = try DownloadQueue(directory: support.appendingPathComponent("Luodian", isDirectory: true))
+            let queue = try DownloadQueue(directory: support.appendingPathComponent(AppIdentity.supportDirectory, isDirectory: true))
             let ui = Panel(queue: queue)
             panel = ui
             installMainMenu(for: ui)

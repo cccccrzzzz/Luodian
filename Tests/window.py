@@ -7,7 +7,7 @@ import threading
 class Local(BaseHTTPRequestHandler):
     def do_GET(self):
         assert self.path == "/sample.bin"
-        data = b"Luodian window test"
+        data = b"Nibble window test"
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()

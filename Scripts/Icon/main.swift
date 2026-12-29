@@ -3,8 +3,14 @@ import AppKit
 // Static fallback for Macs without actool. Reuse the Icon Composer artwork
 // and paint its front-to-back layer list in reverse order.
 struct Document: Decodable {
+    // The fallback represents the default appearance. Ignore platform-specific
+    // overrides (such as dark and tinted fills) when decoding the source SVGs.
+    struct Layer: Decodable {
+        let imageName: String
+        enum CodingKeys: String, CodingKey { case imageName = "image-name" }
+    }
     struct Group: Decodable {
-        let layers: [[String: String]]
+        let layers: [Layer]
     }
     let groups: [Group]
     let fill: [String: [String]]
@@ -14,8 +20,7 @@ let source = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 let document = try JSONDecoder().decode(Document.self, from: Data(contentsOf: source.appendingPathComponent("icon.json")))
 let layers = document.groups.flatMap(\.layers).reversed().map { layer -> NSImage in
-    guard let file = layer["image-name"],
-          let image = NSImage(contentsOf: source.appendingPathComponent("Assets").appendingPathComponent(file))
+    guard let image = NSImage(contentsOf: source.appendingPathComponent("Assets").appendingPathComponent(layer.imageName))
     else { fatalError("Invalid icon layer: \(layer)") }
     return image
 }

@@ -2,13 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDisplayName</key><string>落点</string>
-    <key>CFBundleName</key><string>落点</string>
-    <key>CFBundleExecutable</key><string>Luodian</string>
+    <key>CFBundleDisplayName</key><string>Nibble</string>
+    <key>CFBundleName</key><string>Nibble</string>
+    <key>CFBundleExecutable</key><string>Nibble</string>
+    <!-- Keep the existing defaults domain and application identity across the rename. -->
     <key>CFBundleIdentifier</key><string>local.chenruizi.Luodian</string>
     <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-    <key>CFBundleVersion</key><string>5</string>
-    <key>CFBundleShortVersionString</key><string>0.3.1</string>
+    <key>CFBundleVersion</key><string>6</string>
+    <key>CFBundleShortVersionString</key><string>0.3.2</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

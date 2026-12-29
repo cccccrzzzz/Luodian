@@ -321,7 +321,7 @@ final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     private func publish() -> TransferResult {
         // Mark internet downloads before making the completed file visible to Finder.
-        let value = "0083;\(String(Int(Date().timeIntervalSince1970), radix: 16));Luodian;\(UUID().uuidString)"
+        let value = "0083;\(String(Int(Date().timeIntervalSince1970), radix: 16));\(AppIdentity.name);\(UUID().uuidString)"
         let marked = value.withCString { bytes in
             setxattr(files.part.path, "com.apple.quarantine", bytes, strlen(bytes), 0, XATTR_NOFOLLOW)
         }

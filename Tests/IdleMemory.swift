@@ -1,6 +1,6 @@
 import AppKit
 import Darwin
-let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("落点.app")
+let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Nibble.app")
 let bundleID = "local.chenruizi.Luodian"
 guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else { print("App already running. Skipping."); exit(0) }
 let options = NSWorkspace.OpenConfiguration()

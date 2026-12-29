@@ -10,8 +10,20 @@ defer { try? FileManager.default.removeItem(at: root) }
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 app.finishLaunching()
+// The visible app name changed in 0.3.2. User defaults and both on-disk
+// resume paths must remain compatible with the previous signed application.
+let infoData = try Data(contentsOf: URL(fileURLWithPath: "Resources/Info.plist"))
+let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as! [String: Any]
+for key in ["CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"] {
+    precondition(info[key] as? String == AppIdentity.name)
+}
+precondition(info["CFBundleIdentifier"] as? String == "local.chenruizi.Luodian")
+precondition(AppIdentity.supportDirectory == "Luodian")
+let legacy = PartialFile(target: tmp.appendingPathComponent("nibble.bin"), id: "legacy")
+precondition(legacy.part.lastPathComponent == ".luodian-legacy.part")
+precondition(legacy.metadata.lastPathComponent == ".luodian-legacy.resume")
 // The standalone test executable has no application bundle of its own.
-let artwork = out.appendingPathComponent("Luodian.iconset/icon_128x128@2x.png")
+let artwork = out.appendingPathComponent("Nibble.iconset/icon_128x128@2x.png")
 guard let icon = NSImage(contentsOf: artwork) else { fatalError("Missing static icon") }
 app.applicationIconImage = icon
 
@@ -89,7 +101,10 @@ let populated = Panel(queue: other, initialFolder: tmp)
 installMainMenu(for: populated)
 let mainMenu = app.mainMenu!
 let menus = mainMenu.items.compactMap(\.submenu)
-precondition(menus.map(\.title) == ["落点", "文件", "编辑", "显示", "窗口", "帮助"])
+precondition(populated.window.title == "Nibble")
+precondition(menus.map(\.title) == ["Nibble", "文件", "编辑", "显示", "窗口", "帮助"])
+precondition(["关于 Nibble", "隐藏 Nibble", "退出 Nibble"].allSatisfy { menus[0].item(withTitle: $0) != nil })
+precondition(menus[5].item(withTitle: "Nibble 帮助")?.action == #selector(Panel.showHelp))
 precondition(app.windowsMenu === menus[4] && app.helpMenu === menus[5])
 precondition(app.servicesMenu != nil && app.servicesMenu === menus[0].item(withTitle: "服务")?.submenu)
 let edit = menus[2], view = menus[3]
@@ -146,5 +161,5 @@ let deadline = Date().addingTimeInterval(6)
 while queue.busy && Date() < deadline { _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
 precondition(queue.allDone && queue.jobs.count == 1 && box.field.stringValue.isEmpty)
 let payload = try Data(contentsOf: tmp.appendingPathComponent("sample.bin"))
-precondition(payload == Data("Luodian window test".utf8))
+precondition(payload == Data("Nibble window test".utf8))
 print("Window checks passed: system menus, responders, filter state, toolbar geometry, clear, download action, received bytes")
