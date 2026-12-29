@@ -40,35 +40,54 @@ class ActionButton: NSButton {
 
 final class DownloadButton: ActionButton {
     init() {
-        super.init("arrow.down", help: "下载")
+        super.init("arrow.down", help: "下载", size: 15)
+        isBordered = true
+        contentTintColor = nil
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        if #available(macOS 26.0, *) {
+            bezelStyle = .glass
+            controlSize = .extraLarge
+        } else {
+            bezelStyle = .rounded
+            controlSize = .large
+        }
+        bezelColor = .systemBlue
+        font = .systemFont(ofSize: 14, weight: .semibold)
         title = "下载"
-        setAccessibilityLabel("下载")
     }
     required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds, xRadius: 11, yRadius: 11)
-        (isHighlighted ? Mark.blue.blended(withFraction: 0.2, of: .black)! : Mark.blue).setFill()
-        path.fill()
-        let p = NSBezierPath()
-        let x = bounds.midX - 19, y = bounds.midY
-        p.move(to: .init(x: x, y: y-6)); p.line(to: .init(x: x, y: y+6))
-        p.move(to: .init(x: x-5, y: y+1)); p.line(to: .init(x: x, y: y+6)); p.line(to: .init(x: x+5, y: y+1))
-        p.lineWidth = 1.75; p.lineCapStyle = .round; p.lineJoinStyle = .round
-        NSColor.white.setStroke(); p.stroke()
-        let attrs: [NSAttributedString.Key:Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.white]
-        let str = NSString(string: "下载")
-        str.draw(at: .init(x: bounds.midX-6, y: bounds.midY-str.size(withAttributes: attrs).height/2), withAttributes: attrs)
-    }
-    override var isFlipped: Bool { true }
 }
 
 final class LinkBox: Flipped {
     let field = NSTextField()
     let paste = ActionButton("doc.on.clipboard", help: "粘贴链接", size: 15)
-    let link = NSImageView()
-    var focused = false { didSet { needsDisplay = true } }
+    private let link = NSImageView()
+    private let content = Flipped()
+    var focused = false {
+        didSet {
+            link.contentTintColor = focused ? .controlAccentColor : .secondaryLabelColor
+            content.layer?.borderWidth = focused ? 1.5 : 0
+        }
+    }
     override init(frame: NSRect) {
         super.init(frame: frame)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: bounds)
+            glass.autoresizingMask = [.width, .height]
+            glass.style = .regular
+            glass.cornerRadius = 22
+            #if APPKIT_27
+            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
+            #endif
+            glass.contentView = content
+            addSubview(glass)
+        } else {
+            addSubview(content)
+        }
+        content.wantsLayer = true
+        content.layer?.cornerRadius = 22
+        content.layer?.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
         field.placeholderString = "粘贴下载链接"
         field.font = .systemFont(ofSize: 14)
         field.isBordered = false
@@ -80,21 +99,37 @@ final class LinkBox: Flipped {
         (field.cell as? NSTextFieldCell)?.isScrollable = true
         link.image = glyph("link", size: 15)
         link.contentTintColor = .secondaryLabelColor
-        [link,field,paste].forEach(addSubview)
+        [link,field,paste].forEach(content.addSubview)
     }
     required init?(coder: NSCoder) { fatalError() }
+    // Treat the icon and padding as part of the text field. Leave the editor and
+    // paste button alone so text selection, dropping a URL and VoiceOver still work.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point) else { return nil }
+        return hit === link || hit === content ? self : hit
+    }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(field)
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        content.layer?.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
+    }
     override func layout() {
         super.layout()
-        link.frame = .init(x: 11, y: 10, width: 22, height: 22)
-        field.frame = .init(x: 39, y: 11, width: bounds.width-82, height: 21)
-        paste.frame = .init(x: bounds.width-37, y: 6, width: 30, height: 30)
+        content.frame = bounds
+        link.frame = .init(x: 13, y: bounds.midY-11, width: 22, height: 22)
+        let h = field.intrinsicContentSize.height
+        field.frame = .init(x: 42, y: floor(bounds.midY-h/2), width: max(0,bounds.width-88), height: h)
+        paste.frame = .init(x: bounds.width-41, y: bounds.midY-16, width: 32, height: 32)
     }
     override func draw(_ dirtyRect: NSRect) {
-        let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.8, dy: 0.8), xRadius: 10, yRadius: 10)
+        if #available(macOS 26.0, *) { return }
+        let p = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 22, yRadius: 22)
         NSColor.textBackgroundColor.setFill()
         p.fill()
-        p.lineWidth = focused ? 1.5 : 1
-        (focused ? NSColor.systemBlue.withAlphaComponent(0.75) : NSColor.separatorColor).setStroke()
+        NSColor.separatorColor.setStroke()
         p.stroke()
     }
 }

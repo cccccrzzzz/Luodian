@@ -3,9 +3,10 @@ import Foundation
 let args = CommandLine.arguments
 guard args.count == 3 else { exit(1) }
 let out = URL(fileURLWithPath: args[1],isDirectory: true)
-let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+let tmp = root.appendingPathComponent("下载", isDirectory: true)
 try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-defer { try? FileManager.default.removeItem(at: tmp) }
+defer { try? FileManager.default.removeItem(at: root) }
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 app.finishLaunching()
@@ -13,11 +14,36 @@ app.finishLaunching()
 func snapshot(_ key: String, _ panel: Panel, _ width: CGFloat, _ height: CGFloat, _ appearance: NSAppearance.Name) throws {
     panel.window.appearance = NSAppearance(named: appearance)
     panel.window.setContentSize(.init(width: width,height: height))
-    panel.windowDidResize(Notification(name: NSWindow.didResizeNotification))
     panel.window.layoutIfNeeded()
     panel.window.displayIfNeeded()
-    let v = panel.base
+    let v = panel.base.superview ?? panel.base
     v.layoutSubtreeIfNeeded()
+    let box = panel.base.subviews.compactMap { $0 as? LinkBox }.first!
+    let button = panel.base.subviews.compactMap { $0 as? DownloadButton }.first!
+    precondition(box.field.window === panel.window && box.paste.window === panel.window)
+    let toolbarHeight = panel.base.bounds.height - panel.window.contentLayoutRect.maxY
+    precondition(toolbarHeight > 0 && box.frame.minY == toolbarHeight + 12,
+                 "Incorrect input position \(box.frame), toolbar height \(toolbarHeight)")
+    precondition(panel.base.bounds.contains(box.frame) && panel.base.bounds.contains(button.frame))
+    precondition(box.frame.maxX < button.frame.minX && button.frame.maxX <= panel.base.bounds.maxX)
+    precondition(box.field.frame.width > 128 && button.title == "下载")
+    precondition(box.field.frame.maxX < box.paste.frame.minX)
+    precondition(box.hitTest(NSPoint(x: box.frame.minX+20, y: box.frame.midY)) === box)
+    let footer = panel.base.subviews.filter {
+        $0 is NSControl && !$0.isHidden && $0.frame.midY > panel.base.bounds.height-50
+    }.sorted { $0.frame.minX < $1.frame.minX }
+    precondition(footer.count >= 3)
+    for (left, right) in zip(footer, footer.dropFirst()) {
+        precondition(left.frame.maxX <= right.frame.minX, "Footer items overlap at width \(width)")
+    }
+    if #available(macOS 26.0, *) {
+        let glass = box.subviews.compactMap { $0 as? NSGlassEffectView }.first!
+        precondition(glass.contentView === box.field.superview && button.bezelStyle == .glass)
+        precondition(glass.bounds.size == box.bounds.size)
+        #if APPKIT_27
+        if #available(macOS 27.0, *) { precondition(glass.effectIsInteractive) }
+        #endif
+    }
     guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { fatalError() }
     v.cacheDisplay(in: v.bounds, to: rep)
     try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent(key+".png"))
@@ -42,18 +68,26 @@ other.jobs[0].bytes = 6_300_000
 other.jobs[0].rate = 2_300_000
 other.jobs[1].bytes = 10_000_000
 other.jobs[3].bytes = 2_700_000
-let populated = Panel(queue: other)
-try snapshot("items",populated,638,558,.aqua)
-try snapshot("items-dark",populated,510,471,.darkAqua)
-let filter = populated.base.subviews.compactMap { $0 as? NSSegmentedControl }.first!
+let populated = Panel(queue: other, initialFolder: tmp)
+try snapshot("items",populated,638,520,.aqua)
+try snapshot("items-dark",populated,510,520,.darkAqua)
+let filter = populated.window.toolbar!.items.compactMap { $0.view as? NSSegmentedControl }.first!
+let scroll = populated.base.subviews.compactMap { $0 as? NSScrollView }.first!
+filter.selectedSegment = 1
+filter.performClick(nil)
+let unfinished = scroll.documentView!.subviews.compactMap { $0 as? JobRow }
+precondition(unfinished.count == 3 && unfinished.allSatisfy { !$0.job.complete })
 filter.selectedSegment = 2
 filter.performClick(nil)
-let scroll = populated.base.subviews.compactMap { $0 as? NSScrollView }.first!
 let drawn = scroll.documentView!.subviews.compactMap { $0 as? JobRow }
 precondition(drawn.count == 1 && drawn[0].job.complete)
 let clear = populated.base.subviews.compactMap { $0 as? ActionButton }.first { $0.title.contains("清除记录") }!
 clear.performClick(nil)
 precondition(other.jobs.count == 3 && !other.jobs.contains(where: { $0.complete }))
+precondition(scroll.isHidden && clear.isHidden)
+filter.selectedSegment = 0
+filter.performClick(nil)
+precondition(!scroll.isHidden && scroll.documentView!.subviews.count == 3)
 let box = empty.base.subviews.compactMap { $0 as? LinkBox }.first!
 let button = empty.base.subviews.compactMap { $0 as? DownloadButton }.first!
 box.field.stringValue = args[2]
@@ -63,5 +97,4 @@ while queue.busy && Date() < deadline { _ = RunLoop.current.run(mode: .default, 
 precondition(queue.allDone && queue.jobs.count == 1 && box.field.stringValue.isEmpty)
 let payload = try Data(contentsOf: tmp.appendingPathComponent("sample.bin"))
 precondition(payload == Data("Luodian window test".utf8))
-print("Window checks passed: filter, clear, download action, received bytes")
-
+print("Window checks passed: native controls, layout, toolbar filter, clear, download action, received bytes")

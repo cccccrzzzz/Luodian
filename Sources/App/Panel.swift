@@ -1,17 +1,35 @@
 import AppKit
-
-final class Badge: NSView {
-    override func draw(_ dirtyRect: NSRect) { Mark.paint(in: bounds.insetBy(dx: 1, dy: 1)) }
-}
+import QuartzCore
 
 final class DropView: Flipped {
     var onDrop: (String) -> Void = { _ in }
+    var layoutControls: () -> Void = {}
+    private let tint = CAGradientLayer()
     private var over = false { didSet { needsDisplay = true } }
     override init(frame: NSRect) {
         super.init(frame: frame)
+        wantsLayer = true
+        // Let the compositor blend the small wash beneath the glass controls.
+        // Rasterizing an NSGradient into this window costs extra idle memory.
+        tint.actions = ["position": NSNull(), "bounds": NSNull(), "colors": NSNull()]
+        layer?.insertSublayer(tint, at: 0)
+        updateTint()
         registerForDraggedTypes([.URL, .string])
     }
     required init?(coder: NSCoder) { fatalError() }
+    private func updateTint() {
+        let color = NSColor.systemBlue
+        tint.colors = [color.withAlphaComponent(0.09).cgColor, color.withAlphaComponent(0).cgColor]
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateTint()
+    }
+    override func layout() {
+        super.layout()
+        tint.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 208)
+        layoutControls()
+    }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         over = true
         return .copy
@@ -33,17 +51,14 @@ final class DropView: Flipped {
             p.lineWidth = 2
             p.stroke()
         }
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: bounds.height - 54, width: bounds.width, height: 0.5).fill()
     }
 }
 
-final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate {
+final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate, NSToolbarDelegate {
     let window: NSWindow
     let queue: DownloadQueue
     let base = DropView()
-    private let header = text("落点", 22, .semibold)
-    private let mark = Badge()
+    private static let filterID = NSToolbarItem.Identifier("Luodian.Filter")
     private let filter = NSSegmentedControl(labels: ["全部","未完成","已完成"], trackingMode: .selectOne, target: nil, action: nil)
     private let input = LinkBox()
     private let download = DownloadButton()
@@ -71,24 +86,32 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate {
                           backing: .buffered, defer: false)
         super.init()
         window.title = "落点"
-        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .none
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.contentMinSize = .init(width: 510, height: 412)
         window.contentView = base
-        window.delegate = self
-        window.center()
         filter.selectedSegment = 0
-        filter.segmentStyle = .rounded
+        filter.segmentStyle = .automatic
+        filter.segmentDistribution = .fillEqually
+        filter.setAccessibilityLabel("筛选下载任务")
         filter.target = self
         filter.action = #selector(filterList)
+        let toolbar = NSToolbar(identifier: "Luodian.Toolbar")
+        toolbar.displayMode = .iconOnly
+        toolbar.delegate = self
+        window.toolbar = toolbar
+        window.delegate = self
+        window.center()
         input.field.delegate = self
         input.field.target = self
         input.field.action = #selector(submit)
         (input.field.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
         input.paste.tapped = { [weak self] in self?.pasteLink() }
         base.onDrop = { [weak self] raw in self?.add(raw) }
+        base.layoutControls = { [weak self] in self?.layout() }
         download.tapped = { [weak self] in self?.submit() }
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -112,7 +135,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         auto.setAccessibilityLabel("全部完成后空闲 60 秒自动退出")
         hint.alignment = .right
         hint.toolTip = auto.toolTip
-        let views: [NSView] = [mark,header,filter,input,download,scroll,empty,folder,clear,hint,auto]
+        let views: [NSView] = [input,download,scroll,empty,folder,clear,hint,auto]
         views.forEach(base.addSubview)
         queue.changed = { [weak self] in self?.reload() }
         queue.updated = { [weak self] job in self?.rows[job.id]?.update() }
@@ -121,9 +144,27 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         reload()
     }
 
-    func show() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    func show() { window.makeKeyAndOrderFront(nil); NSApp.activate() }
 
-    func windowDidResize(_ notification: Notification) { layout() }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.filterID]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard identifier == Self.filterID else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = "筛选下载任务"
+        item.view = filter
+        item.visibilityPriority = .high
+        item.autovalidates = false
+        return item
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if !queue.busy { NSApp.terminate(nil) }
         return true
@@ -131,23 +172,24 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate {
 
     private func layout() {
         let w = base.bounds.width, h = base.bounds.height
-        mark.frame = .init(x: 23, y: 39, width: 32, height: 32)
-        header.frame = .init(x: 62, y: 39, width: 116, height: 33)
-        filter.frame = .init(x: w-222, y: 41, width: 200, height: 29)
-        input.frame = .init(x: 24, y: 89, width: w-151, height: 42)
-        download.frame = .init(x: w-117, y: 89, width: 93, height: 42)
-        scroll.frame = .init(x: 24, y: 145, width: w-48, height: h-200)
-        empty.frame = .init(x: 12, y: 135, width: w-24, height: h-193)
+        // The full-size background extends under the unified toolbar. Keep controls
+        // below the system-provided titlebar, including in full screen.
+        let top = base.safeAreaInsets.top
+        let buttonWidth = max(100, ceil(download.intrinsicContentSize.width))
+        input.frame = .init(x: 22, y: top+12, width: w-buttonWidth-54, height: 44)
+        download.frame = .init(x: w-buttonWidth-22, y: top+12, width: buttonWidth, height: 44)
+        scroll.frame = .init(x: 24, y: top+72, width: w-48, height: h-top-128)
+        empty.frame = .init(x: 12, y: top+60, width: w-24, height: h-top-114)
         let width = scroll.contentSize.width
         list.frame = .init(x: 0, y: 0, width: width, height: max(scroll.contentSize.height, CGFloat(rows.count)*81))
         for (index,job) in visible.enumerated() {
             rows[job.id]?.frame = .init(x: 0, y: CGFloat(index)*81, width: width, height: 81)
         }
-        folder.frame = .init(x: 23, y: h-41, width: min(240,w-338), height: 28)
+        let folderSpace = clear.isHidden ? w-234 : w-338
+        folder.frame = .init(x: 23, y: h-41, width: min(folderSpace,folder.intrinsicContentSize.width+6), height: 28)
         clear.frame = .init(x: w-310, y: h-41, width: 95, height: 28)
         hint.frame = .init(x: w-211, y: h-36, width: 142, height: 20)
         auto.frame = .init(x: w-57, y: h-38, width: 33, height: 22)
-        base.needsDisplay = true
     }
 
     private var visible: [Job] {
@@ -166,7 +208,8 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate {
     private func reload() {
         let isDownloads = directory.standardizedFileURL == FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.standardizedFileURL
         let folderName = isDownloads ? "下载" : FileManager.default.displayName(atPath: directory.path)
-        folder.title = "  保存到「" + folderName + "」"
+        folder.title = " 保存到「" + folderName + "」"
+        folder.setAccessibilityLabel("选择保存位置，当前为" + folderName)
         folder.toolTip = "保存到 " + directory.path + "，点击选择其他文件夹"
         clear.isHidden = !queue.jobs.contains { $0.complete }
         if queue.busy { hadWork = true }
@@ -188,7 +231,7 @@ final class Panel: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             list.addSubview(row)
             rows[job.id] = row
         }
-        layout()
+        base.needsLayout = true
     }
 
     private func apply(_ job: Job) {
