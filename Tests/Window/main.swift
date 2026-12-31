@@ -162,4 +162,37 @@ while queue.busy && Date() < deadline { _ = RunLoop.current.run(mode: .default, 
 precondition(queue.allDone && queue.jobs.count == 1 && box.field.stringValue.isEmpty)
 let payload = try Data(contentsOf: tmp.appendingPathComponent("sample.bin"))
 precondition(payload == Data("Nibble window test".utf8))
+precondition(menus[0].item(withTitle: "设置…")?.keyEquivalent == ",")
+precondition(menus[1].item(withTitle: "批量添加与校验…")?.action == #selector(Panel.showBatch))
+// The fixture's .active row has no real Transfer. A queued item can always be paused.
+other.jobs[0].phase = .queued
+menus[1].update()
+precondition(menus[1].item(withTitle: "全部暂停")?.isEnabled == true)
+precondition(menus[1].item(withTitle: "继续已暂停的下载")?.isEnabled == true)
+
+func captureSheet(_ sheet: DownloadSheet, _ name: String, _ appearance: NSAppearance.Name) throws {
+    sheet.window.appearance = NSAppearance(named: appearance)
+    let view = sheet.view.superview ?? sheet.view
+    view.layoutSubtreeIfNeeded()
+    precondition(sheet.view.subviews.allSatisfy { sheet.view.bounds.contains($0.frame) })
+    guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError() }
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try rep.representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent(name + ".png"))
+}
+let defaultsSheet = SettingsSheet(DownloadOptions())
+let defaults = try defaultsSheet.options()
+precondition(defaults == DownloadOptions() && !defaultsSheet.start.isEnabled)
+try captureSheet(defaultsSheet, "preferences", .aqua)
+let configured = DownloadOptions(categorize: true, notify: true, retry: false, bytesPerSecond: 2_621_440,
+                                 window: DailyWindow(start: 1380, end: 390))
+let settings = SettingsSheet(configured)
+let options = try settings.options()
+precondition(options == configured && settings.start.isEnabled)
+try captureSheet(settings, "preferences-dark", .darkAqua)
+let batch = BatchSheet("https://example.org/manual.pdf\nhttps://example.org/release.zip")
+precondition(batch.editor.string.contains("\n"))
+try captureSheet(batch, "batch", .aqua)
+let verify = DigestSheet(queue.jobs[0])
+_ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.15))
+try captureSheet(verify, "digest", .aqua)
 print("Window checks passed: system menus, responders, filter state, toolbar geometry, clear, download action, received bytes")

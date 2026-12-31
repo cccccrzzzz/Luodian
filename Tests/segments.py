@@ -124,11 +124,11 @@ class SegmentTests(unittest.TestCase):
         with self.server.lock:
             self.server.history.clear()
 
-    def run_transfer(self, pause=0, expect=0, limit=8):
+    def run_transfer(self, pause=0, expect=0, limit=8, cap=0):
         cmd = self.command
         if pause:
             cmd.append(str(pause))
-        env = dict(os.environ, LUODIAN_TEST_STREAMS=str(limit))
+        env = dict(os.environ, LUODIAN_TEST_STREAMS=str(limit), NIBBLE_TEST_MIB_S=str(cap))
         proc = subprocess.run(cmd, text=True, capture_output=True, timeout=15, env=env)
         self.assertEqual(proc.returncode, expect, (proc.stdout, proc.stderr, self.requests))
         return proc.stdout
@@ -322,6 +322,22 @@ class SegmentTests(unittest.TestCase):
         self.run_transfer(expect=1)
         self.assertEqual(sentinel.read_text(), "do not remove")
         self.assertFalse(self.target.exists())
+
+    def test_limited_single_lane_resume(self):
+        info = self.run_transfer(3 * MIB, expect=3, cap=4)
+        offset = int(info.split()[1])
+        self.assertTrue(3 * MIB <= offset < SIZE)
+        self.assertIsNone(self.requests[0][1])
+        self.assertEqual(self.requests[1][1], f"bytes={2*MIB}-{4*MIB-1}")
+        self.clear()
+        result = self.run_transfer(cap=4)
+        self.assertIn("peak 1", result)
+        self.assertTrue(self.requests[0][1].startswith(f"bytes={offset}-"))
+        for _, request, etag in self.requests:
+            begin, end = map(int, request[6:].split("-"))
+            self.assertLessEqual(end + 1 - begin, 2 * MIB)
+            self.assertEqual(etag, TAG)
+        self.verify()
 
     def test_queue_quit_restore_and_remove(self):
         self.server.mode = "queue"

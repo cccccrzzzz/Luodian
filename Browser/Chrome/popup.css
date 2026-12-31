@@ -1,0 +1,35 @@
+* { box-sizing: border-box; }
+:root {
+  font: 13px/1.45 -apple-system, system-ui, sans-serif;
+  color: light-dark(#1e1e20, #f6f6f7);
+  background: light-dark(#fff, #232325);
+  --muted: light-dark(#626268, #b4b4bb);
+  --line: light-dark(#e9e9ec, #404044);
+  --accent: light-dark(#0066c9, #65b5ff);
+  accent-color: var(--accent);
+}
+body { margin: 0; width: 326px; }
+header, .row { display: flex; align-items: center; gap: 8px; }
+header { padding: 14px 16px 0; }
+strong { font-size: 17px; letter-spacing: -.4px; }
+button, input { font: inherit; color: inherit; }
+button {
+  margin-left: auto; color: var(--accent); border: none; border-radius: 20px;
+  background: light-dark(#eff5ff, #313e50); padding: 5px 13px; cursor: pointer;
+}
+button:disabled { opacity: .55; cursor: default; }
+main { padding: 15px 19px 17px; }
+ol { list-style: none; padding: 0; margin: 0; max-height: 335px; overflow: auto; }
+li { margin-top: 16px; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.value { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+progress { appearance: none; width: 100%; height: 4px; margin: 8px 0 3px; display: block; }
+progress::-webkit-progress-bar { background: var(--line); border-radius: 4px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
+p, small { margin: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+#warning { color: light-dark(#b54413, #ffb389); margin-top: 9px; }
+footer { padding: 13px 19px 15px; border-top: 1px solid var(--line); }
+input[type=checkbox] { margin: 0; width: 15px; height: 15px; }
+input[type=number] { width: 88px; text-align: right; padding: 2px 5px; border: 1px solid var(--line); border-radius: 6px; }
+#thresholdRow { margin: 12px 0 0 23px; }
+#thresholdRow p { margin-top: 5px; }

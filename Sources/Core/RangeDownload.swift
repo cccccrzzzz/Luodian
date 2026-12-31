@@ -5,6 +5,7 @@ final class RangeDownload {
     enum Problem: Error {
         case restartSingle
         case failed(String)
+        case temporary(String, TimeInterval?)
     }
 
     private final class Lane {
@@ -38,6 +39,7 @@ final class RangeDownload {
     private var writer: UnsafeMutableRawPointer?
     private var policy: RangePolicy
     private var pending: [ByteGap]
+    private let requestLimit: Int64?
     private var lanes = [Int: Lane]()
     private var confirmed = false
     private var rescuedStall = false
@@ -52,16 +54,17 @@ final class RangeDownload {
     var complete: Bool { lanes.isEmpty && pending.isEmpty && bytes == total }
 
     init?(files: PartialFile, session: URLSession, endpoint: URL, record: RangeRecord,
-          maximumStreams: Int, primary: URLSessionDataTask? = nil) {
+          maximumStreams: Int, primary: URLSessionDataTask? = nil, requestLimit: Int64? = nil) {
         self.files = files
         self.session = session
         self.endpoint = endpoint
         self.record = record
+        self.requestLimit = maximumStreams == 1 ? requestLimit : nil
         policy = RangePolicy(total: record.total, maximum: maximumStreams)
         pending = record.missing
         bytes = record.completed
         previousBytes = bytes
-        guard !pending.isEmpty, primary == nil || policy.width > 1 else { return nil }
+        guard !pending.isEmpty, primary == nil || policy.width > 1 || self.requestLimit != nil else { return nil }
         var identity = record.inode
         guard let handle = ld_open_ranges(files.part.path, record.total, &identity) else { return nil }
         writer = handle
@@ -75,6 +78,16 @@ final class RangeDownload {
             }
             let lead = Lane(primary, pending.removeFirst(), primary: true)
             lanes[primary.taskIdentifier] = lead
+            if let limit = self.requestLimit {
+                // Keep the first GET. At its boundary the next request uses
+                // the same strong ETag and strict range checks as every lane.
+                confirmed = true
+                if limit < total {
+                    lead.end = limit
+                    pending.append(ByteGap(start: limit, end: total))
+                }
+                return
+            }
             // Only the leading GET is open-ended. Give the other lanes exact
             // bounds from the outset, even when the initial width is four.
             let piece = total / Int64(policy.width)
@@ -93,7 +106,12 @@ final class RangeDownload {
 
     func owns(_ task: URLSessionTask) -> Bool { lanes[task.taskIdentifier] != nil }
 
-    private func request(_ gap: ByteGap) {
+    private func request(_ original: ByteGap) {
+        var gap = original
+        if let limit = requestLimit, gap.count > limit, pending.count + 2 <= RangePolicy.limit {
+            gap.end = gap.start + limit
+            pending.insert(ByteGap(start: gap.end, end: original.end), at: 0)
+        }
         var req = URLRequest(url: endpoint)
         req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         req.setValue("bytes=\(gap.start)-\(gap.end - 1)", forHTTPHeaderField: "Range")
@@ -173,6 +191,9 @@ final class RangeDownload {
                              total, response.expectedContentLength) == 1 else {
             if keepOriginal() { return false }
             if [200, 206, 400, 405, 416, 501].contains(code) { throw Problem.restartSingle }
+            if RetryPolicy.temporary(code) {
+                throw Problem.temporary("HTTP \(code) · 服务器暂时不可用", RetryPolicy.retryAfter(response))
+            }
             throw Problem.failed("HTTP \(code) · 分段请求失败，可重试")
         }
         lane.accepted = true
@@ -234,6 +255,9 @@ final class RangeDownload {
         guard let lane = lanes[task.taskIdentifier] else { return }
         guard error == nil, lane.accepted, lane.remaining == 0 else {
             if !lane.primary && keepOriginal() { return }
+            if error.map(RetryPolicy.temporary) ?? true {
+                throw Problem.temporary(error?.localizedDescription ?? "分段未接收完整", nil)
+            }
             throw Problem.failed(error?.localizedDescription ?? "分段未接收完整，可重试")
         }
         lanes.removeValue(forKey: task.taskIdentifier)

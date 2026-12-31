@@ -24,7 +24,7 @@ else
   iconutil -c icns "$stage/Nibble.iconset" -o "$contents/Resources/Nibble.icns"
   plutil -insert CFBundleIconFile -string Nibble "$contents/Info.plist"
 fi
-swiftc -O "${swift_flags[@]}" Sources/Core/*.swift Sources/App/*.swift Engine/target/release/liblanding_engine.a -o "$contents/MacOS/Nibble"
+swiftc "${swift_flags[@]}" Sources/Core/*.swift Sources/App/*.swift Engine/target/release/liblanding_engine.a -o "$contents/MacOS/Nibble"
 codesign --force --sign - "$stage/Nibble.app"
 codesign --verify --deep --strict "$stage/Nibble.app"
 if [[ -e Nibble.app || -L Nibble.app ]]; then

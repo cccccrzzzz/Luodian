@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Nibble",
+  "version": "0.4.0",
+  "description": "右键将直链发送到 Mac 上的 Nibble，在工具栏查看下载进度。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApKDSOu7pcDgS0oCRQl4OQznEAiar6W0Y4YkJk8oX08G4ZZTD2al5Iuy0NbcMips7sKpT40ySddOOY2ZhZANj9lPPdfo+oKgTit72AnerpI4AnBrg4SuJvuW8Ewb4Y9cIQISyk8NyYn04vZt1rTVy8OaZDJWCFRjl116A337+Zm8mlfWf2e0+CNWmNDkBaaMzeV1KSfWDyuj0FF/lOeSqYK7TmMmm3RaNT7Yjwg/zvR7RMoPNjdbZUOzi7+sr5DC/NwoPvwZLpI5AnEbW0sP4a7vAaeXqabkZXTP2+AQiAZkAqyZl96qr/dxRbpykyEnVky8YXbdBWLrI7urL9ONM1QIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["contextMenus", "nativeMessaging", "storage"],
+  "optional_permissions": ["downloads"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": {
+    "default_title": "Nibble",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icon16.png", "32": "icon32.png", "128": "icon128.png" }
+  },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "128": "icon128.png" }
+}
